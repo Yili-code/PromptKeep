@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+<title id="title">PromptKeep workflow</title><desc id="desc">Conceptual illustration: save a template, fill optional parameters, copy only the prompt body. This is not an application screenshot.</desc>
+<rect width="1200" height="300" rx="24" fill="#09090b"/>
+<g font-family="system-ui,sans-serif"><text x="48" y="60" font-size="28" font-weight="700" fill="#fafafa">PromptKeep</text><text x="48" y="94" font-size="18" fill="#a1a1aa">Your instructions. Ready for the next conversation.</text>
+<g fill="#18181b" stroke="#3f3f46"><rect x="48" y="125" width="340" height="130" rx="14"/><rect x="430" y="125" width="340" height="130" rx="14"/><rect x="812" y="125" width="340" height="130" rx="14"/></g>
+<g font-size="20" font-weight="600" fill="#fafafa"><text x="72" y="165">01  Save</text><text x="454" y="165">02  Fill</text><text x="836" y="165">03  Copy</text></g>
+<g font-size="15" fill="#a1a1aa"><text x="72" y="200">Explain {{topic}} to {{audience}}.</text><text x="72" y="232">Add a title and description.</text><text x="454" y="200">topic = binary search</text><text x="454" y="232">Leave any parameter for later.</text><text x="836" y="200">Explain binary search to {{audience}}.</text><text x="836" y="232">Only the prompt body is copied.</text></g></g>
+</svg>
