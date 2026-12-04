@@ -1,0 +1,1 @@
+Superseded by DESCRIPTION_PENDING.md. Optional parameters and the description field are implemented locally but are not deployed. Refer to DESCRIPTION_PENDING.md for current test results, limitations and the required rules-then-hosting deployment order.

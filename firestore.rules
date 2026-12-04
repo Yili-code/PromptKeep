@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  match /users/{uid}/prompts/{id} {
+   function owner() { return request.auth != null && request.auth.uid == uid; }
+   function valid() {
+    let d = request.resource.data;
+    return d.keys().hasAll(['title','content','useCount','lastUsedAt','createdAt','updatedAt'])
+      && d.keys().hasOnly(['title','description','content','useCount','lastUsedAt','createdAt','updatedAt'])
+      && (!('description' in d) || (d.description is string && d.description.size() <= 300))
+      && d.title is string && d.title.size() > 0 && d.title.size() <= 120
+      && d.content is string && d.content.size() > 0 && d.content.toUtf8().size() <= 819200
+      && d.useCount is int && d.useCount >= 0
+      && (d.lastUsedAt == null || d.lastUsedAt is timestamp)
+      && d.createdAt is timestamp && d.updatedAt is timestamp;
+   }
+   allow read: if owner();
+   allow create: if owner() && valid() && request.resource.data.useCount == 0
+     && request.resource.data.lastUsedAt == null && request.resource.data.createdAt == request.time
+     && request.resource.data.updatedAt == request.time;
+   allow update: if owner() && valid() && (
+     (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','description','content','updatedAt'])
+       && request.resource.data.updatedAt == request.time)
+     || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['useCount','lastUsedAt'])
+       && request.resource.data.useCount == resource.data.useCount + 1
+       && request.resource.data.lastUsedAt == request.time));
+   allow delete: if owner();
+  }
+ }
+}

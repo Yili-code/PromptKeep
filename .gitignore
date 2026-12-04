@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env.local
+*.log
+.firebase/
+coverage/
+
+.env
+.env.*
+!.env.example
+review/
+payload/
+manifest.json
+deploy.py
+*-results.txt
+*-results.md
+audit-production.txt
