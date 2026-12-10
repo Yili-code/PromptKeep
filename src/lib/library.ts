@@ -21,12 +21,12 @@ export interface Link {
   lastCheckedAt: number | null;
 }
 export const healthLabel: Record<Health, string> = {
-  unchecked: '尚未檢查', healthy: '可存取', broken: '疑似失效', unknown: '無法確認',
+  unchecked: 'Not checked', healthy: 'Reachable', broken: 'Possibly broken', unknown: 'Unverified',
 };
 
 export function normalizeUrl(input: string): string {
   const text = input.trim();
-  const invalid = new Error('請輸入公開的 HTTP 或 HTTPS 網址，不含帳密或自訂連接埠。');
+  const invalid = new Error('Enter a public HTTP or HTTPS URL without credentials or a custom port.');
   if (!text || text.length > 4096 || /[\s\\]/.test(text)) throw invalid;
   const candidate = /^[a-z][a-z\d+.-]*:/i.test(text) && !/^[^/:]+\.[^/:]+:\d+(?:[/?#]|$)/.test(text)
     ? text : 'https://' + text;
@@ -54,15 +54,17 @@ export function sortLinks(items: Link[], mode: LinkSort) {
     recent: (a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0),
     frequent: (a, b) => b.openCount - a.openCount,
     manual: (a, b) => a.sortOrder - b.sortOrder,
-    name: (a, b) => a.title.localeCompare(b.title, 'zh-Hant'),
+    name: (a, b) => a.title.localeCompare(b.title, 'en'),
   };
   return [...items].sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
     comparators[mode](a, b) || b.createdAt - a.createdAt || a.id.localeCompare(b.id));
 }
+export const unverifiedLinkReason = 'The browser could not verify this link. Possible causes include cross-origin restrictions, redirects, timeouts, DNS, or TLS.';
+
 export function classifyHealth(status: number): Pick<Link, 'health' | 'healthReason'> {
   if (status >= 200 && status < 300) return { health: 'healthy', healthReason: 'HTTP ' + status };
   if (status === 404 || status === 410) {
-    return { health: 'broken', healthReason: 'HTTP ' + status + '，頁面可能已移除。' };
+    return { health: 'broken', healthReason: 'HTTP ' + status + '. The page may have been removed.' };
   }
-  return { health: 'unknown', healthReason: 'HTTP ' + status + '，可能受登入、防爬、速率限制或暫時性錯誤影響。' };
+  return { health: 'unknown', healthReason: 'HTTP ' + status + '. Sign-in, bot protection, rate limits, or a temporary error may prevent verification.' };
 }

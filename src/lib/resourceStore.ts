@@ -17,7 +17,7 @@ type LinkDraft = Pick<Link, 'url' | 'title' | 'notes' | 'categoryId' | 'favicon'
 export function watchCategories(uid: string, kind: Kind, next: (items: Category[]) => void, error: (e: unknown) => void) {
   const name = categoryPath(kind);
   const receive = (items: StoredCategory[]) => next(items.filter(item => !item.archived)
-    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')));
+    .sort((a, b) => a.name.localeCompare(b.name, 'en')));
   if (localPreview) return watchPreview<StoredCategory>(uid, name, receive, error);
   return onSnapshot(path(uid, name), snapshot => {
     receive(snapshot.docs.map(item => ({ ...item.data(), id: item.id }) as StoredCategory));
@@ -67,9 +67,9 @@ export async function saveLink(uid: string, draft: LinkDraft, previous?: Link) {
   if (previous) {
     await runTransaction(db!, async txn => {
       const snapshot = await txn.get(ref);
-      if (!snapshot.exists()) throw new Error('連結已刪除。');
+      if (!snapshot.exists()) throw new Error('This link has been deleted.');
       const current = snapshot.data();
-      if (current.url !== previous.url) throw new Error('網址已在其他裝置更新，請重新開啟編輯器。');
+      if (current.url !== previous.url) throw new Error('This URL changed on another device. Reopen the editor to try again.');
       txn.update(ref, { ...values, ...(changedUrl ? health : {}) });
     });
   } else {
@@ -107,35 +107,5 @@ export async function saveHealth(uid: string, link: Link, result: Pick<Link, 'he
     if (current.exists() && current.data().url === link.url) {
       txn.update(ref, { ...result, lastCheckedAt: serverTimestamp() });
     }
-  });
-}
-
-export async function reorderLinks(uid: string, group: Link[], source: number, target: number) {
-  if (source === target) return;
-  const reordered = [...group];
-  const [moved] = reordered.splice(source, 1);
-  reordered.splice(target, 0, moved);
-  const before = reordered[target - 1];
-  const after = reordered[target + 1];
-  const low = before?.sortOrder ?? (after?.sortOrder ?? Date.now()) - 1024;
-  const high = after?.sortOrder ?? low + 1024;
-  const rank = low + (high - low) / 2;
-  const reindex = rank <= low || rank >= high;
-  if (reindex && group.length > 450) throw new Error('此排序位置已用盡，請先將其中一個連結移到較遠的位置。');
-  const affected = reindex ? group : [moved, before, after].filter(Boolean);
-  const writes = reindex
-    ? new Map(reordered.map((item, index) => [item.id, 1024 * (index + 1)]))
-    : new Map([[moved.id, rank]]);
-  if (localPreview) return updatePreview<Link>(uid, 'links', items => items.map(item =>
-    writes.has(item.id) ? { ...item, sortOrder: writes.get(item.id)! } : item));
-  await runTransaction(db!, async txn => {
-    const snapshots = await Promise.all(affected.map(item => txn.get(doc(path(uid, 'links'), item.id))));
-    for (const [index, snapshot] of snapshots.entries()) {
-      const data = snapshot.data();
-      if (!data || data.pinned !== affected[index].pinned || data.sortOrder !== affected[index].sortOrder) {
-        throw new Error('排序已變更，請再試一次。');
-      }
-    }
-    for (const [id, sortOrder] of writes) txn.update(doc(path(uid, 'links'), id), { sortOrder });
   });
 }

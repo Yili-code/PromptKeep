@@ -17,15 +17,15 @@ Save instructions you use often, add a short description of when to use them, an
 | Reusable templates | Fill `{{topic}}` when copying. Empty fields preserve their placeholders. |
 | One-click copy | Copies only the body, without the title or description. |
 | Quick updates | Edit in place or replace the body from your clipboard after confirmation. |
-| Recent and frequent sorting | Find prompts by last use or usage count. |
+| Usage-based sorting | See your most frequently used prompts first, with recently used prompts breaking ties. |
 | Resource categories | Organize prompts and links separately. Removing a category returns its resources to Uncategorized. |
 | Link library | Save URLs and notes, search, favorite, pin, and switch between cards and a compact list. |
-| Link sorting | Sort by creation date, usage, or name, or drag and use the arrow controls in manual mode. |
+| Link sorting | See pinned links first, followed by the most recently added links. |
 | Link health | Check links individually or in batches and filter by the last observed result. |
 | Google sign-in and sync | Access the same library on desktop and mobile. |
 | Installable PWA | A dark, responsive interface for supported home-screen installations. |
 
-The current interface is in **Traditional Chinese**. Google sign-in is required for the hosted library; there is no guest workspace.
+The interface is in **English**. Saved text can use any language. Google sign-in is required for the hosted library; there is no guest workspace.
 
 ## Try it
 
@@ -70,7 +70,7 @@ For a local UI walkthrough without signing in, append `?preview=1` to the develo
 - **Account isolation:** prompts, links, and both category collections live under `users/{uid}`. Rules validate ownership, document shape, update types, and category membership. Archived category IDs remain reserved, and their resources resolve to Uncategorized.
 - **Copy before bookkeeping:** the clipboard write starts within the user interaction, before recording usage. A failed statistics update does not undo a successful copy.
 - **Optional parameters:** repeated names are collected once; values are substituted as text. Empty fields retain the original placeholders.
-- **Storage boundaries:** Firestore uses an in-memory cache. Prompt content is not intentionally stored in localStorage; Firebase manages authentication persistence and localStorage holds presentation preferences. Manual link ranks are stored in Firestore. Copied text remains subject to system clipboard history.
+- **Storage boundaries:** Firestore uses an in-memory cache. Prompt content is not intentionally stored in localStorage; Firebase manages authentication persistence and localStorage holds presentation preferences. Copied text remains subject to system clipboard history.
 - **Website checks:** the browser uses bounded, credential-free requests with redirects disabled. No external proxy processes saved URLs. HTTP status, browser access restrictions, and request failures determine the reported state.
 - **PWA cache:** the service worker precaches the app shell, does not runtime-cache APIs, and excludes Firebase auth routes from navigation fallback.
 

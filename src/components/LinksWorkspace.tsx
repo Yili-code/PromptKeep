@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, Check, Clipboard, ExternalLink, GripVertical, LayoutGrid,
+  Check, Clipboard, ExternalLink, LayoutGrid,
   Link2, List, LoaderCircle, Pencil, Pin, Plus, RotateCw, Search, Star, Trash2,
 } from 'lucide-react';
 import { CategorySelect, ResourceDialog, usePreference } from './ResourceNavigation';
-import { categoryOf, healthLabel, matchesSearch, normalizeUrl, sortLinks, type Category, type Health, type Link, type LinkSort } from '../lib/library';
+import { categoryOf, classifyHealth, healthLabel, matchesSearch, normalizeUrl, sortLinks, unverifiedLinkReason, type Category, type Health, type Link } from '../lib/library';
 import { checkLink, getSiteInfo } from '../lib/siteInfo';
-import { recordOpen, removeLink, reorderLinks, saveHealth, saveLink, setLinkFlag, watchLinks } from '../lib/resourceStore';
+import { recordOpen, removeLink, saveHealth, saveLink, setLinkFlag, watchLinks } from '../lib/resourceStore';
 
-const sorts: Record<LinkSort, string> = {
-  newest: '最新新增', oldest: '最早新增', recent: '最近開啟', frequent: '最常開啟', manual: '手動排序', name: '名稱',
-};
-const failureText = '操作失敗，請確認連線後重試。';
-const timeLabel = (time: number) => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short' }).format(time);
+const failureText = 'Check your connection and try again.';
+const timeLabel = (time: number) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(time);
 
 export function useLinks(uid: string) {
   const [state, setState] = useState<{ uid: string; items: Link[]; error: string }>();
   useEffect(() => {
     if (!uid) return;
     return watchLinks(uid, items => setState({ uid, items, error: '' }),
-      () => setState(previous => ({ uid, items: previous?.uid === uid ? previous.items : [], error: '無法載入連結，請確認連線。' })));
+      () => setState(previous => ({ uid, items: previous?.uid === uid ? previous.items : [], error: 'Could not load links. Check your connection.' })));
   }, [uid]);
   return state?.uid === uid ? { ...state, loaded: true } : { items: [], error: '', loaded: false };
 }
@@ -86,21 +83,21 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
       setError(failure instanceof Error && !('code' in failure) ? failure.message : failureText);
     } finally { setBusy(false); }
   }
-  return <ResourceDialog title={item ? '編輯連結' : '新增連結'} busy={busy} close={close}>
+  return <ResourceDialog title={item ? 'Edit link' : 'New link'} busy={busy} close={close}>
     <form onSubmit={event => { event.preventDefault(); if (!busy && online) void submit(); }}>
       <div className="dialog-body">
-        <label>網址<input autoFocus inputMode="url" autoComplete="off" spellCheck={false} required maxLength={4096}
-          value={input} placeholder="例如 github.com" onChange={event => setInput(event.target.value)} disabled={busy}/></label>
-        {duplicate && <p className="notice" role="status">這個網址已經存在，仍可另外儲存。</p>}
-        <label>名稱<input value={resolvedTitle} placeholder={url ? new URL(url).hostname : '預設使用網域名稱'}
+        <label>URL<input autoFocus inputMode="url" autoComplete="off" spellCheck={false} required maxLength={4096}
+          value={input} placeholder="e.g. github.com" onChange={event => setInput(event.target.value)} disabled={busy}/></label>
+        {duplicate && <p className="notice" role="status">This URL is already saved. You can still add it again.</p>}
+        <label>Name<input value={resolvedTitle} placeholder={url ? new URL(url).hostname : 'Defaults to the domain name'}
           onChange={event => { touchedTitle.current = true; setTitle(event.target.value); }} maxLength={160} disabled={busy}/></label>
-        {looking && <p role="status" className="hint">正在讀取網站資訊，失敗時仍可儲存。</p>}
-        <label>備註<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={4000} rows={4} disabled={busy}/></label>
+        {looking && <p role="status" className="hint">Fetching site details. You can save the link even if they are unavailable.</p>}
+        <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={4000} rows={4} disabled={busy}/></label>
         <CategorySelect categories={categories} value={category} change={setCategory} disabled={busy}/>
         {error && <p role="alert" className="dialog-error">{error}</p>}
       </div>
-      <footer className="dialog-actions"><button type="button" onClick={close} disabled={busy}>取消</button>
-        <button className="primary" disabled={busy || !online} type="submit"><Check size={16}/>{busy ? '儲存中' : '儲存連結'}</button>
+      <footer className="dialog-actions"><button type="button" onClick={close} disabled={busy}>Cancel</button>
+        <button className="primary" disabled={busy || !online} type="submit"><Check size={16}/>{busy ? 'Saving…' : 'Save link'}</button>
       </footer>
     </form>
   </ResourceDialog>;
@@ -116,7 +113,6 @@ export default function LinksWorkspace({ uid, items, loaded, loadError, filter, 
   uid: string; items: Link[]; loaded: boolean; loadError: string; filter: string; categories: Category[]; categoriesReady: boolean; online: boolean;
 }) {
   const [view, setView] = usePreference('promptkeep-link-view', 'cards', ['cards', 'list'] as const);
-  const [sort, setSort] = usePreference<LinkSort>('promptkeep-link-sort', 'newest', Object.keys(sorts) as LinkSort[]);
   const [query, setQuery] = useState('');
   const [health, setHealth] = useState<Health | 'all'>('all');
   const [editor, setEditor] = useState<Link | 'new'>();
@@ -125,7 +121,6 @@ export default function LinksWorkspace({ uid, items, loaded, loadError, filter, 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const drag = useRef<{ item: Link; x: number; y: number }>(null);
   const cancellation = useRef<AbortController>(null);
   useEffect(() => () => cancellation.current?.abort(), []);
 
@@ -137,11 +132,10 @@ export default function LinksWorkspace({ uid, items, loaded, loadError, filter, 
     return inFilter && (filter !== 'health' || health === 'all' || health === item.health) &&
       (!query.trim() || matchesSearch(query, item.title, item.url, item.notes, category?.name));
   });
-  const shown = sortLinks(matching, sort);
-  const canReorder = sort === 'manual' && filter === 'all' && !query.trim() && online && !busy;
-  const title = filter === 'health' ? '連結健康狀態' : filter === 'favorite' ? '收藏連結' :
-    filter === 'pinned' ? '置頂連結' : filter === 'uncategorized' ? '未分類連結' :
-      categoryOf(filter, categories)?.name ?? '我的連結';
+  const shown = sortLinks(matching, 'newest');
+  const title = filter === 'health' ? 'Link health' : filter === 'favorite' ? 'Favorite links' :
+    filter === 'pinned' ? 'Pinned links' : filter === 'uncategorized' ? 'Uncategorized links' :
+      categoryOf(filter, categories)?.name ?? 'My links';
 
   async function act(action: () => Promise<void>, success?: string) {
     setBusy(true);
@@ -172,123 +166,91 @@ export default function LinksWorkspace({ uid, items, loaded, loadError, filter, 
           setProgress({ done: ++done, total: targets.length });
         }
       }));
-      if (failures) setError(`${failures} 筆檢查結果未能同步，請重新檢查。`);
-      setMessage(controller.signal.aborted ? `已停止檢查（${done} / ${targets.length}）` : `已檢查 ${done} 筆連結`);
+      if (failures) setError(`${failures} checks could not sync. Try checking again.`);
+      setMessage(controller.signal.aborted ? `Check stopped (${done} of ${targets.length})` : `Checked ${done} ${done === 1 ? 'link' : 'links'}`);
     } finally {
       cancellation.current = null;
       setProgress(undefined);
     }
   }
 
-  function move(from: Link, to: Link) {
-    if (!canReorder || from.pinned !== to.pinned) return;
-    const group = shown.filter(item => item.pinned === from.pinned);
-    const source = group.findIndex(item => item.id === from.id);
-    const target = group.findIndex(item => item.id === to.id);
-    if (source >= 0 && target >= 0 && source !== target) {
-      void act(() => reorderLinks(uid, group, source, target), '排序已更新');
-    }
-  }
-
   function opened(link: Link) {
-    if (online) void recordOpen(uid, link.id).catch(() => setError('已開啟連結，使用紀錄未能同步。'));
+    if (online) void recordOpen(uid, link.id).catch(() => setError('Link opened, but the usage count could not sync.'));
   }
 
   return <main className="workspace links-workspace">
-    <div className="page-heading"><div><h1>{title} <span>{shown.length}</span></h1>
-      <p className="subtitle">{filter === 'health' ? '檢查結果是上次驗證時的狀態。無法確認時，可直接開啟網站。' : '整理、搜尋並開啟常用的網路資源。'}</p>
-    </div><button className="primary" disabled={!online || !loaded || !categoriesReady || !!loadError || busy} onClick={() => { setMessage(''); setEditor('new'); }}><Plus size={18}/>新增連結</button></div>
+    <div className="page-heading"><div><h1>{title}</h1>
+      <p className="subtitle">{filter === 'health' ? 'Results show the last check. Open a link to verify it yourself.' : 'Save and find the links you use most.'}</p>
+    </div><button className="primary resource-action" aria-label="New link" title="New link" disabled={!online || !loaded || !categoriesReady || !!loadError || busy} onClick={() => { setMessage(''); setEditor('new'); }}><Plus size={18}/></button></div>
     <div className="resource-toolbar">
-      <label className="resource-search"><Search size={17}/><input aria-label="搜尋連結" placeholder="搜尋名稱、網址、備註或分類"
+      <label className="resource-search"><Search size={17}/><input aria-label="Search links" placeholder="Search"
         value={query} onChange={event => setQuery(event.target.value)}/></label>
-      <select aria-label="連結排序" value={sort} onChange={event => setSort(event.target.value as LinkSort)}>
-        {Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-      <div className="link-view-switch" aria-label="連結顯示模式">
-        <button className="icon" aria-label="卡片檢視" title="卡片檢視" aria-pressed={view === 'cards'} onClick={() => setView('cards')}><LayoutGrid size={18}/></button>
-        <button className="icon" aria-label="清單檢視" title="清單檢視" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={19}/></button>
+      <div className="link-view-switch" aria-label="Link view">
+        <button className="icon" aria-label="Card view" title="Card view" aria-pressed={view === 'cards'} onClick={() => setView('cards')}><LayoutGrid size={18}/></button>
+        <button className="icon" aria-label="List view" title="List view" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={19}/></button>
       </div>
     </div>
     {filter === 'health' && <div className="health-toolbar">
-      <select aria-label="健康狀態篩選" value={health} onChange={event => setHealth(event.target.value as typeof health)}>
-        <option value="all">所有健康狀態</option>
+      <select aria-label="Filter by link health" value={health} onChange={event => setHealth(event.target.value as typeof health)}>
+        <option value="all">All statuses</option>
         {Object.entries(healthLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <button disabled={!online || !!progress || !shown.length} onClick={() => void check(shown)}><RotateCw size={16}/>檢查目前清單</button>
-      {progress && <button onClick={() => cancellation.current?.abort()}>停止檢查</button>}
+      <button disabled={!online || !!progress || !shown.length} onClick={() => void check(shown)}><RotateCw size={16}/>Check visible links</button>
+      {progress && <button onClick={() => cancellation.current?.abort()}>Stop checking</button>}
     </div>}
-    {sort === 'manual' && <p className="hint reorder-hint">{canReorder ? '拖曳把手或用箭頭調整順序。置頂與一般連結分開排序。' : '請清除搜尋並回到所有連結，再調整手動順序。'}</p>}
-    {progress && <p role="status" className="notice">正在檢查 {progress.done} / {progress.total} 筆連結</p>}
+    {progress && <p role="status" className="notice">Checking links ({progress.done} of {progress.total})</p>}
     {message && <p className="notice" role="status">{message}</p>}
     {(error || loadError) && <p className="dialog-error" role="alert">{error || loadError}</p>}
-    {!loaded ? <div className="empty"><LoaderCircle className="spin"/><p>正在載入連結…</p></div> :
+    {!loaded ? <div className="empty"><LoaderCircle className="spin"/><p>Loading links…</p></div> :
       !shown.length ? <div className="empty"><span className="empty-symbol"><Link2 size={28}/></span>
-        <h2>{loadError ? '暫時無法載入連結' : query.trim() ? '找不到符合的連結' : items.length ? '這裡還沒有連結' : '儲存第一個連結'}</h2>
-        {!items.length && !loadError && <p>貼上網址，即可儲存到你的連結庫。</p>}
-      </div> : <ul className={'link-collection link-' + view}>{shown.map((item, index) => {
+        <h2>{loadError ? 'Could not load links' : query.trim() ? 'No matching links' : items.length ? 'No links here yet' : 'Save your first link'}</h2>
+        {!items.length && !loadError && <p>Paste a URL to add it to your library.</p>}
+      </div> : <ul className={'link-collection link-' + view}>{shown.map(item => {
         const category = categoryOf(item.categoryId, categories);
-        const previous = shown[index - 1];
-        const next = shown[index + 1];
-        return <li key={item.id} className="link-entry" data-link-id={item.id}>
+        const httpStatus = /^HTTP (\d{3})\b/.exec(item.healthReason);
+        const reason = httpStatus ? classifyHealth(Number(httpStatus[1])).healthReason
+          : item.health === 'unknown' ? unverifiedLinkReason : healthLabel[item.health];
+        return <li key={item.id} className="link-entry">
           <a className="link-target" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => opened(item)}
             onAuxClick={event => { if (event.button === 1) opened(item); }}>
             <SiteIcon key={item.favicon} favicon={item.favicon}/><span className="link-text">
-              <strong title={item.title}>{item.title}</strong><span title={[item.url, `透過 PromptKeep 開啟 ${item.openCount} 次`, item.lastOpenedAt ? timeLabel(item.lastOpenedAt) : ''].filter(Boolean).join('\n')}>{new URL(item.url).hostname}</span>
+              <strong title={item.title}>{item.title}</strong><span title={[item.url, `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'} in PromptKeep`, item.lastOpenedAt ? timeLabel(item.lastOpenedAt) : ''].filter(Boolean).join('\n')}>{new URL(item.url).hostname}</span>
             </span><ExternalLink size={15}/>
           </a>
           {item.notes && <details className="link-notes"><summary title={item.notes}>{item.notes}</summary><p>{item.notes}</p></details>}
           <div className="link-metadata">
-            <span className="ellipsis" title={category?.name ?? '未分類'}>{category?.name ?? '未分類'}</span>
-            <span className={'link-health health-' + item.health} title={[item.healthReason || healthLabel[item.health], item.lastCheckedAt ? timeLabel(item.lastCheckedAt) : ''].filter(Boolean).join(' · ')}>{healthLabel[item.health]}</span>
+            <span className="ellipsis" title={category?.name ?? 'Uncategorized'}>{category?.name ?? 'Uncategorized'}</span>
+            <span className={'link-health health-' + item.health} title={[reason, item.lastCheckedAt ? timeLabel(item.lastCheckedAt) : ''].filter(Boolean).join(' · ')}>{healthLabel[item.health]}</span>
           </div>
-          {filter === 'health' && <p className="hint health-detail">{item.healthReason || '這筆連結尚未檢查。'}
+          {filter === 'health' && <p className="hint health-detail">{reason}
             {item.lastCheckedAt && <> · <time dateTime={new Date(item.lastCheckedAt).toISOString()}>{timeLabel(item.lastCheckedAt)}</time></>}
           </p>}
           <div className="link-actions">
-            <button className="icon" aria-label="收藏" aria-pressed={item.favorite} title={item.favorite ? '取消收藏' : '收藏'} disabled={!online || busy}
+            <button className="icon" aria-label="Favorite" aria-pressed={item.favorite} title={item.favorite ? 'Remove favorite' : 'Favorite'} disabled={!online || busy}
               onClick={() => void act(() => setLinkFlag(uid, item, 'favorite'))}><Star size={17} fill={item.favorite ? 'currentColor' : 'none'}/></button>
-            <button className="icon" aria-label="置頂" aria-pressed={item.pinned} title={item.pinned ? '取消置頂' : '置頂'} disabled={!online || busy}
+            <button className="icon" aria-label="Pin" aria-pressed={item.pinned} title={item.pinned ? 'Unpin' : 'Pin'} disabled={!online || busy}
               onClick={() => void act(() => setLinkFlag(uid, item, 'pinned'))}><Pin size={17} fill={item.pinned ? 'currentColor' : 'none'}/></button>
-            <button className="icon" aria-label="複製網址" title="複製網址" disabled={busy}
-              onClick={() => void act(() => navigator.clipboard.writeText(item.url), '已複製網址')}><Clipboard size={17}/></button>
-            <button className="icon" aria-label="編輯連結" title="編輯連結" disabled={!online || !categoriesReady || busy}
+            <button className="icon" aria-label="Copy URL" title="Copy URL" disabled={busy}
+              onClick={() => void act(() => navigator.clipboard.writeText(item.url), 'URL copied')}><Clipboard size={17}/></button>
+            <button className="icon" aria-label="Edit link" title="Edit link" disabled={!online || !categoriesReady || busy}
               onClick={() => setEditor(item)}><Pencil size={17}/></button>
-            <button className="icon" aria-label="檢查連結" title="檢查連結" disabled={!online || !!progress}
+            <button className="icon" aria-label="Check link" title="Check link" disabled={!online || !!progress}
               onClick={() => void check([item])}><RotateCw size={17}/></button>
-            <button className="icon" aria-label="刪除連結" title="刪除連結" disabled={!online || busy}
+            <button className="icon" aria-label="Delete link" title="Delete link" disabled={!online || busy}
               onClick={() => { setError(''); setDeleting(item); }}><Trash2 size={17}/></button>
-            {canReorder && <div className="link-order">
-              <span className="drag-handle" title="拖曳排序" onPointerDown={event => {
-                if (!event.isPrimary || event.button !== 0) return;
-                drag.current = { item, x: event.clientX, y: event.clientY };
-                event.currentTarget.setPointerCapture(event.pointerId);
-              }} onPointerUp={event => {
-                const start = drag.current;
-                drag.current = null;
-                if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;
-                const targetId = document.elementFromPoint(event.clientX, event.clientY)
-                  ?.closest<HTMLElement>('[data-link-id]')?.dataset.linkId;
-                const target = shown.find(link => link.id === targetId);
-                if (target) move(start.item, target);
-              }} onPointerCancel={() => { drag.current = null; }}><GripVertical size={17}/></span>
-              <button className="icon" aria-label="上移" title="上移" disabled={!previous || previous.pinned !== item.pinned}
-                onClick={() => move(item, previous)}><ArrowUp size={17}/></button>
-              <button className="icon" aria-label="下移" title="下移" disabled={!next || next.pinned !== item.pinned}
-                onClick={() => move(item, next)}><ArrowDown size={17}/></button>
-            </div>}
           </div>
         </li>;
       })}</ul>}
     {editor && <LinkEditor item={editor === 'new' ? undefined : editor} items={items} uid={uid} categories={categories} online={online}
       defaultCategory={categoryOf(filter, categories)?.id} close={() => setEditor(undefined)}
-      saved={() => { setEditor(undefined); setMessage('連結已儲存'); }}/>}
-    {deleting && <ResourceDialog title="永久刪除連結？" close={() => setDeleting(undefined)} busy={busy}>
-      <div className="dialog-body"><p>「{deleting.title}」及其使用紀錄將永久刪除。</p>
+      saved={() => { setEditor(undefined); setMessage('Link saved'); }}/>}
+    {deleting && <ResourceDialog title="Delete link permanently?" close={() => setDeleting(undefined)} busy={busy}>
+      <div className="dialog-body"><p>“{deleting.title}” and its usage history will be permanently deleted.</p>
         {error && <p role="alert" className="dialog-error">{error}</p>}
-      </div><footer className="dialog-actions"><button onClick={() => setDeleting(undefined)} disabled={busy}>取消</button>
+      </div><footer className="dialog-actions"><button onClick={() => setDeleting(undefined)} disabled={busy}>Cancel</button>
         <button className="destructive" disabled={busy || !online} onClick={() => void act(async () => {
           await removeLink(uid, deleting.id); setDeleting(undefined);
-        }, '連結已刪除')}>永久刪除</button></footer>
+        }, 'Link deleted')}>Delete permanently</button></footer>
     </ResourceDialog>}
   </main>;
 }

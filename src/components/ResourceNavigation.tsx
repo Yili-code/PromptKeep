@@ -18,7 +18,7 @@ export function ResourceDialog({ title, close, busy, children }: {
     if (!busy) close();
   }}>
     <header className="dialog-head"><h2 id={id}>{title}</h2>
-      <button className="icon" aria-label="關閉視窗" disabled={busy} onClick={close}><X size={20}/></button>
+      <button className="icon" aria-label="Close dialog" disabled={busy} onClick={close}><X size={20}/></button>
     </header>{children}
   </dialog>;
 }
@@ -29,7 +29,7 @@ export function useCategories(uid: string, kind: Kind) {
     if (!uid) return;
     return watchCategories(uid, kind, items => setState({ uid, items, error: '', loaded: true }),
       () => setState(previous => ({
-        uid, items: previous?.uid === uid ? previous.items : [], error: '無法載入分類，請確認連線。', loaded: false,
+        uid, items: previous?.uid === uid ? previous.items : [], error: 'Could not load categories. Check your connection.', loaded: false,
       })));
   }, [uid, kind]);
   return state?.uid === uid ? state : { items: [], error: '', loaded: false };
@@ -51,8 +51,8 @@ export function usePreference<T extends string>(name: string, fallback: T, valid
 export function CategorySelect({ categories, value, change, disabled }: {
   categories: Category[]; value: string; change: (value: string) => void; disabled?: boolean;
 }) {
-  return <label>分類<select value={value} onChange={event => change(event.target.value)} disabled={disabled}>
-    <option value="">未分類</option>
+  return <label>Category<select value={value} onChange={event => change(event.target.value)} disabled={disabled}>
+    <option value="">Uncategorized</option>
     {categories.map(category => <option value={category.id} key={category.id}>{category.name}</option>)}
   </select></label>;
 }
@@ -67,48 +67,57 @@ function NavigationItems({ kind, filter, categories, counts, selectKind, selectF
     <button key={id} className="resource-nav-item" aria-current={filter === id ? 'page' : undefined}
       onClick={() => selectFilter(id)} title={label}><Icon size={16}/><span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
   return <>
-    <div className="resource-nav-main" aria-label="資源類型">
-      <button aria-pressed={kind === 'prompts'} onClick={() => selectKind('prompts')}><Layers size={17}/>指令</button>
-      <button aria-pressed={kind === 'links'} onClick={() => selectKind('links')}><Link2 size={17}/>連結</button>
+    <div className="resource-nav-main" aria-label="Resource type">
+      <button aria-pressed={kind === 'prompts'} onClick={() => selectKind('prompts')}><Layers size={17}/>Prompt</button>
+      <button aria-pressed={kind === 'links'} onClick={() => selectKind('links')}><Link2 size={17}/>Link</button>
     </div>
     <div className="resource-nav-secondary">
-      {navItem('all', kind === 'prompts' ? '所有指令' : '所有連結', kind === 'prompts' ? Layers : Link2, counts.all)}
+      {navItem('all', kind === 'prompts' ? 'All prompts' : 'All links', kind === 'prompts' ? Layers : Link2, counts.all)}
       {kind === 'links' && <>
-        {navItem('favorite', '收藏', Star, counts.favorite)}
-        {navItem('pinned', '置頂', Pin, counts.pinned)}
-        {navItem('health', '連結健康狀態', Activity)}
+        {navItem('favorite', 'Favorites', Star, counts.favorite)}
+        {navItem('pinned', 'Pinned', Pin, counts.pinned)}
+        {navItem('health', 'Link health', Activity)}
       </>}
     </div>
-    <div className="resource-nav-heading"><span>分類</span>
-      <button className="icon" aria-label="新增或管理分類" title="新增或管理分類" onClick={manage}><Plus size={16}/></button>
+    <div className="resource-nav-heading"><span>Categories</span>
+      <button className="icon" aria-label="Manage categories" title="Manage categories" onClick={manage}><Plus size={16}/></button>
     </div>
     <div className="resource-nav-categories">
-      {navItem('uncategorized', '未分類', Archive, counts.uncategorized)}
+      {navItem('uncategorized', 'Uncategorized', Archive, counts.uncategorized)}
       {categories.map(category => navItem(category.id, category.name, Folder, counts[category.id] ?? 0))}
     </div>
   </>;
 }
 
-export function Sidebar(props: Navigation) {
-  const [collapsed, setCollapsed] = usePreference('promptkeep-sidebar', 'open', ['open', 'closed'] as const);
-  const [drawer, setDrawer] = useState(false);
-  return <aside className={'resource-sidebar' + (collapsed === 'closed' ? ' sidebar-collapsed' : '')}>
-    <button className="resource-desktop-toggle icon" aria-label={collapsed === 'closed' ? '展開導覽' : '收合導覽'}
-      title={collapsed === 'closed' ? '展開導覽' : '收合導覽'} aria-expanded={collapsed === 'open'}
-      onClick={() => setCollapsed(collapsed === 'open' ? 'closed' : 'open')}>
-      {collapsed === 'open' ? <PanelLeftClose size={20}/> : <Menu size={20}/>}
+export function ResourceNavigationToggle({ sidebarId, expanded, drawer, toggle, openDrawer }: {
+  sidebarId: string; expanded: boolean; drawer: boolean; toggle: () => void; openDrawer: () => void;
+}) {
+  return <>
+    <button className="resource-action resource-desktop-toggle" type="button" aria-label="Resource navigation" title="Resource navigation" aria-expanded={expanded}
+      aria-controls={sidebarId} onClick={toggle}>
+      {expanded ? <PanelLeftClose size={18}/> : <Menu size={18}/>}
     </button>
-    <nav className="resource-desktop-nav" aria-label="資源導覽" hidden={collapsed === 'closed'}><NavigationItems {...props}/></nav>
-    <button className="resource-mobile-toggle" aria-expanded={drawer} onClick={() => setDrawer(true)}>
-      <Menu size={17}/>資源導覽
+    <button className="resource-action resource-mobile-toggle" type="button" aria-label="Resource navigation" title="Resource navigation" aria-haspopup="dialog"
+      aria-expanded={drawer} onClick={openDrawer}>
+      <Menu size={18}/>
     </button>
-    {drawer && <ResourceDialog title="資源導覽" close={() => setDrawer(false)}>
-      <nav className="dialog-body" aria-label="資源導覽"><NavigationItems {...props}
-        selectKind={kind => { props.selectKind(kind); setDrawer(false); }}
-        selectFilter={filter => { props.selectFilter(filter); setDrawer(false); }}
-        manage={() => { setDrawer(false); props.manage(); }}/></nav>
+  </>;
+}
+
+export function Sidebar({ sidebarId, expanded, drawer, closeDrawer, ...props }: Navigation & {
+  sidebarId: string; expanded: boolean; drawer: boolean; closeDrawer: () => void;
+}) {
+  return <>
+    <aside className="resource-sidebar" id={sidebarId} hidden={!expanded}>
+      <nav aria-label="Resource navigation"><NavigationItems {...props}/></nav>
+    </aside>
+    {drawer && <ResourceDialog title="Resource navigation" close={closeDrawer}>
+      <nav className="dialog-body" aria-label="Resource navigation"><NavigationItems {...props}
+        selectKind={kind => { props.selectKind(kind); closeDrawer(); }}
+        selectFilter={filter => { props.selectFilter(filter); closeDrawer(); }}
+        manage={() => { closeDrawer(); props.manage(); }}/></nav>
     </ResourceDialog>}
-  </aside>;
+  </>;
 }
 
 export function CategoriesDialog({ uid, kind, categories, counts, close, disabled }: {
@@ -121,42 +130,42 @@ export function CategoriesDialog({ uid, kind, categories, counts, close, disable
   const [feedback, setFeedback] = useState('');
   async function act() {
     const trimmed = name.trim();
-    if (!deleting && (!trimmed || trimmed.length > 60)) { setFeedback('請輸入 1 至 60 字的分類名稱。'); return; }
+    if (!deleting && (!trimmed || trimmed.length > 60)) { setFeedback('Enter a category name between 1 and 60 characters.'); return; }
     if (!deleting && categories.some(category => category.id !== editing?.id &&
         category.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) {
-      setFeedback('已經有同名分類。'); return;
+      setFeedback('A category with this name already exists.'); return;
     }
     setBusy(true);
     setFeedback('');
     try {
       if (deleting) await archiveCategory(uid, kind, deleting.id);
       else await saveCategory(uid, kind, trimmed, editing);
-      setFeedback(deleting ? '分類已刪除。' : '分類已儲存。');
+      setFeedback(deleting ? 'Category deleted.' : 'Category saved.');
       setName('');
       setEditing(undefined);
       setDeleting(undefined);
-    } catch { setFeedback('無法更新分類，請確認連線後重試。'); }
+    } catch { setFeedback('Could not update the category. Check your connection and try again.'); }
     finally { setBusy(false); }
   }
-  return <ResourceDialog title={kind === 'links' ? '管理連結分類' : '管理指令分類'} close={close} busy={busy}>
+  return <ResourceDialog title={kind === 'links' ? 'Link categories' : 'Prompt categories'} close={close} busy={busy}>
     <form onSubmit={event => { event.preventDefault(); if (!busy && !disabled) void act(); }}>
       <div className="dialog-body">
-        {deleting ? <p>刪除「{deleting.name}」後，裡面的資源會移到未分類。</p> :
-          <label>{editing ? '重新命名' : '新增分類'}<input autoFocus value={name} maxLength={60}
+        {deleting ? <p>Delete “{deleting.name}”? Its items will move to Uncategorized.</p> :
+          <label>{editing ? 'Rename' : 'Add category'}<input autoFocus value={name} maxLength={60}
             onChange={event => setName(event.target.value)} disabled={busy || disabled}/></label>}
         {feedback && <p role="status" className="notice">{feedback}</p>}
         {!deleting && categories.length > 0 && <ul className="category-manager-list">{categories.map(category =>
           <li key={category.id}><span title={category.name}>{category.name}</span><small>{counts[category.id] ?? 0}</small>
-            <button type="button" disabled={busy || disabled} onClick={() => { setEditing(category); setName(category.name); setFeedback(''); }}>改名</button>
-            <button type="button" disabled={busy || disabled} onClick={() => { setDeleting(category); setFeedback(''); }}>刪除</button>
+            <button type="button" disabled={busy || disabled} onClick={() => { setEditing(category); setName(category.name); setFeedback(''); }}>Rename</button>
+            <button type="button" disabled={busy || disabled} onClick={() => { setDeleting(category); setFeedback(''); }}>Delete</button>
           </li>)}</ul>}
       </div>
       <footer className="dialog-actions">
         {editing || deleting ? <button type="button" disabled={busy} onClick={() => {
           setEditing(undefined); setDeleting(undefined); setName(''); setFeedback('');
-        }}>取消</button> : <button type="button" disabled={busy} onClick={close}>關閉</button>}
+        }}>Cancel</button> : <button type="button" disabled={busy} onClick={close}>Close</button>}
         <button className={deleting ? 'destructive' : 'primary'} disabled={busy || disabled}
-          type="submit"><Check size={16}/>{deleting ? '刪除分類' : editing ? '儲存名稱' : '新增分類'}</button>
+          type="submit"><Check size={16}/>{deleting ? 'Delete category' : editing ? 'Save name' : 'Add category'}</button>
       </footer>
     </form>
   </ResourceDialog>;

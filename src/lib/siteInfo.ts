@@ -1,4 +1,4 @@
-import { classifyHealth, normalizeUrl } from './library.ts';
+import { classifyHealth, normalizeUrl, unverifiedLinkReason } from './library.ts';
 
 function publicRequest(url: string, signal: AbortSignal, method = 'GET') {
   return fetch(normalizeUrl(url), {
@@ -90,7 +90,7 @@ export async function checkLink(url: string, signal: AbortSignal) {
   } catch {
     return {
       health: 'unknown' as const,
-      healthReason: '瀏覽器無法確認。可能是跨來源限制、重新導向、逾時、DNS 或 TLS 問題。',
+      healthReason: unverifiedLinkReason,
     };
   }
 }
