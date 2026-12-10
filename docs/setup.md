@@ -46,3 +46,9 @@ The original instance targets the Spark plan. Do not enable paid services or upg
 - Check installation and clipboard permissions in supported browsers.
 
 See the [existing acceptance checklist](../ACCEPTANCE.md) for additional checks.
+
+## Resource library rollout and recovery
+
+The resource library adds owner-scoped links and two category collections. Prompt categories are optional for older documents. New queries use existing single-collection access patterns and require no composite index changes or prompt backfill.
+
+Before deploying, record the live Hosting version and active Firestore ruleset. Apply the compatible Firestore rules first, then publish the production build to Hosting. Verify the new build with Google sign-in, an existing prompt, and disposable test resources. Roll back Hosting to the recorded version if a frontend regression blocks use. Keep the compatible rules if users have already assigned prompt categories; compare live document shapes before restoring older rules.
