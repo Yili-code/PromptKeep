@@ -51,7 +51,7 @@ export function usePreference<T extends string>(name: string, fallback: T, valid
 export function CategorySelect({ categories, value, change, disabled }: {
   categories: Category[]; value: string; change: (value: string) => void; disabled?: boolean;
 }) {
-  return <label>Category<select value={value} onChange={event => change(event.target.value)} disabled={disabled}>
+  return <label>Category<select className="category-select" value={value} onChange={event => change(event.target.value)} disabled={disabled}>
     <option value="">Uncategorized</option>
     {categories.map(category => <option value={category.id} key={category.id}>{category.name}</option>)}
   </select></label>;

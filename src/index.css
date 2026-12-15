@@ -217,6 +217,18 @@ select { min-height: 44px; max-width: 100%; padding: 8px 30px 8px 12px; border: 
   border-radius: 8px; background: var(--input); color: inherit; font: inherit; font-size: .875rem; }
 select:focus-visible { outline: 2px solid #fafafa; outline-offset: 3px; }
 .dialog-body select { width: 100%; }
+.category-select { display: block; margin-top: 8px; }
+.category-select:focus-visible { outline-offset: 2px; }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .category-select, .category-select::picker(select) { appearance: base-select; }
+  .category-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 12px; }
+  .category-select::picker(select) {
+    margin-block: 4px; padding: 4px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface); color: #fafafa;
+  }
+  .category-select option { min-height: 40px; padding: 8px; border-radius: 4px; overflow-wrap: anywhere; }
+  .category-select option:is(:hover, :focus-visible, :checked) { background: #303038; color: #fafafa; }
+}
 .category-manager-list { list-style: none; margin: 0; padding: 0; }
 .category-manager-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
 .category-manager-list li:first-child { margin-top: 8px; }
