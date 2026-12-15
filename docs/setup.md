@@ -12,6 +12,12 @@ Use your own Firebase project or emulators for local development.
 
 Firebase Web App configuration is delivered to browsers; access protection comes from Authentication and Firestore rules. Never put service-account keys, OAuth client secrets, or deployment tokens in `VITE_*` variables. Environment files other than `.env.example` are ignored by Git.
 
+## AI suggestions for links
+
+Enable [Firebase AI Logic with the Gemini Developer API](https://firebase.google.com/docs/ai-logic/get-started?platform=web) in the Firebase console. Set `VITE_LINK_AI_MODEL` to a [model that supports URL context](https://firebase.google.com/docs/ai-logic/url-context). Register the production Web App with [App Check and reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider), then set `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY` to the public site key for the Hosting domains. Set both variables in the build environment and rebuild after changing them. Leave the model variable empty to use the existing title lookup.
+
+In **New link**, paste a public article URL. Confirm **Name** and **Notes** reflect the article. Paste a second URL before the first completes and verify only the latest suggestion appears. Edit either field while a suggestion is loading and verify your edit is preserved on save. Confirm a page Gemini cannot retrieve still saves with manual details.
+
 ## Optional emulators
 
 Install Java 21. Set project ID `demo-promptkeep` and `VITE_USE_EMULATORS=true` in a separate local environment configuration. All four Web App configuration fields must be non-empty for initialization.

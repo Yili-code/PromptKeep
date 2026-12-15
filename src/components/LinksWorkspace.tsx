@@ -6,10 +6,12 @@ import {
 import { CategorySelect, ResourceDialog, usePreference } from './ResourceNavigation';
 import { categoryOf, classifyHealth, healthLabel, matchesSearch, normalizeUrl, sortLinks, unverifiedLinkReason, type Category, type Health, type Link } from '../lib/library';
 import { checkLink, getSiteInfo } from '../lib/siteInfo';
+import { aiModel } from '../lib/firebase';
 import { recordOpen, removeLink, saveHealth, saveLink, setLinkFlag, watchLinks } from '../lib/resourceStore';
 
 const failureText = 'Check your connection and try again.';
 const timeLabel = (time: number) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(time);
+type LinkDetails = { title: string; notes: string; favicon: string };
 
 export function useLinks(uid: string) {
   const [state, setState] = useState<{ uid: string; items: Link[]; error: string }>();
@@ -29,28 +31,37 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
   const [title, setTitle] = useState(item?.title ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
   const [category, setCategory] = useState(item ? categoryOf(item.categoryId, categories)?.id ?? '' : defaultCategory ?? '');
-  const [info, setInfo] = useState<{ url: string; favicon: string; title: string }>();
+  const [info, setInfo] = useState<{ url: string; details: LinkDetails }>();
+  const [pastedInput, setPastedInput] = useState<string>();
   const [looking, setLooking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const touchedTitle = useRef(!!item);
-  const lookup = useRef<{ url: string; promise: Promise<{ title: string; favicon: string } | undefined> }>(null);
+  const touchedNotes = useRef(!!item);
+  const lookup = useRef<{ url: string; promise: Promise<LinkDetails | undefined> }>(null);
   let url = '';
   try { url = normalizeUrl(input); } catch { /* Validate on submit. */ }
   const lookupUrl = url && item?.url !== url ? url : '';
+  const useAI = !!aiModel && !item && input === pastedInput;
   useEffect(() => {
     if (!lookupUrl || !online) return;
     const cancel = new AbortController();
     let timer = 0;
-    const promise = new Promise<{ title: string; favicon: string } | undefined>(resolve => {
+    const promise = new Promise<LinkDetails | undefined>(resolve => {
       cancel.signal.addEventListener('abort', () => resolve(undefined), { once: true });
       timer = window.setTimeout(() => {
         setLooking(true);
-        void getSiteInfo(lookupUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(4500)]))
-          .then(result => {
-            if (!cancel.signal.aborted) setInfo({ url: lookupUrl, ...result });
+        const metadata = getSiteInfo(lookupUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(4500)]))
+          .catch(() => undefined);
+        const suggestion = useAI ? import('../lib/linkSuggestion').then(module => {
+          if (!cancel.signal.aborted) return module.suggestLink(lookupUrl);
+        }).catch(() => undefined) : undefined;
+        void Promise.all([metadata, suggestion])
+          .then(([site, generated]) => {
+            const result = { title: generated?.title ?? site?.title ?? '', notes: generated?.notes ?? '', favicon: site?.favicon ?? '' };
+            if (!cancel.signal.aborted) setInfo({ url: lookupUrl, details: result });
             resolve(result);
-          }, () => resolve(undefined))
+          })
           .finally(() => { if (!cancel.signal.aborted) setLooking(false); });
       }, 450);
     });
@@ -61,20 +72,21 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
       lookup.current = null;
       setLooking(false);
     };
-  }, [lookupUrl, online]);
-  const metadataTitle = info?.url === url ? info.title : '';
-  const resolvedTitle = touchedTitle.current ? title : metadataTitle;
+  }, [lookupUrl, online, useAI]);
+  const details = info?.url === url ? info.details : undefined;
+  const resolvedTitle = touchedTitle.current ? title : details?.title ?? '';
+  const resolvedNotes = touchedNotes.current ? notes : details?.notes ?? '';
   const duplicate = url && items.some(link => link.id !== item?.id && link.url === url);
   async function submit() {
     try {
       const normalized = normalizeUrl(input);
       setBusy(true);
       setError('');
-      const metadata = info?.url === normalized ? info :
-        lookup.current?.url === normalized ? await lookup.current.promise : undefined;
+      const metadata = lookup.current?.url === normalized ? await lookup.current.promise : details;
       const name = touchedTitle.current ? title : (metadata?.title ?? '');
       await saveLink(uid, {
-        url: normalized, title: name.trim() || new URL(normalized).hostname, notes: notes.trim(),
+        url: normalized, title: name.trim() || new URL(normalized).hostname,
+        notes: (touchedNotes.current ? notes : metadata?.notes ?? '').trim(),
         categoryId: categoryOf(category, categories)?.id ?? null,
         favicon: item?.url === normalized ? item.favicon : metadata?.favicon ?? '',
       }, item);
@@ -87,12 +99,30 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
     <form onSubmit={event => { event.preventDefault(); if (!busy && online) void submit(); }}>
       <div className="dialog-body">
         <label>URL<input autoFocus inputMode="url" autoComplete="off" spellCheck={false} required maxLength={4096}
-          value={input} placeholder="e.g. github.com" onChange={event => setInput(event.target.value)} disabled={busy}/></label>
+          value={input} placeholder="e.g. github.com" onChange={event => {
+            setPastedInput(undefined);
+            setInput(event.target.value);
+          }}
+          onPaste={event => {
+            if (!aiModel || item) return;
+            const { value, selectionStart, selectionEnd } = event.currentTarget;
+            const pasted = event.clipboardData.getData('text').trim();
+            if (!pasted) return;
+            const next = value.slice(0, selectionStart ?? 0) + pasted + value.slice(selectionEnd ?? value.length);
+            if (next.length > 4096) return;
+            try { normalizeUrl(next); } catch { return; }
+            event.preventDefault();
+            setPastedInput(next);
+            setInput(next);
+          }} disabled={busy}/></label>
+        {aiModel && !item && <p className="hint">Pasted public URLs are sent to Gemini to draft a name and notes.</p>}
         {duplicate && <p className="notice" role="status">This URL is already saved. You can still add it again.</p>}
         <label>Name<input value={resolvedTitle} placeholder={url ? new URL(url).hostname : 'Defaults to the domain name'}
           onChange={event => { touchedTitle.current = true; setTitle(event.target.value); }} maxLength={160} disabled={busy}/></label>
-        {looking && <p role="status" className="hint">Fetching site details. You can save the link even if they are unavailable.</p>}
-        <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={4000} rows={4} disabled={busy}/></label>
+        {looking && <p role="status" className="hint">{useAI ? 'Reading the page and drafting link details…' : 'Fetching site details…'}</p>}
+        {useAI && details && !details.notes && !looking && <p role="status" className="hint">AI suggestions are unavailable for this link. You can fill in the fields manually.</p>}
+        <label>Notes<textarea value={resolvedNotes} onChange={event => { touchedNotes.current = true; setNotes(event.target.value); }}
+          maxLength={4000} rows={4} disabled={busy}/></label>
         <CategorySelect categories={categories} value={category} change={setCategory} disabled={busy}/>
         {error && <p role="alert" className="dialog-error">{error}</p>}
       </div>
