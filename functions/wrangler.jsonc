@@ -1,0 +1,11 @@
+{
+  "name": "promptkeep-social-resolver",
+  "main": "./worker.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "promptkeep-f16cc",
+    "ALLOWED_ORIGINS": "https://promptkeep-f16cc.web.app,https://promptkeep-f16cc.firebaseapp.com"
+  }
+}
