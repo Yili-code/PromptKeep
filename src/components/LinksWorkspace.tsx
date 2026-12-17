@@ -12,6 +12,7 @@ import { recordOpen, removeLink, saveHealth, saveLink, setLinkFlag, watchLinks }
 const failureText = 'Check your connection and try again.';
 const timeLabel = (time: number) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(time);
 type LinkDetails = { title: string; notes: string; favicon: string };
+const isSocialPost = (url: string) => /^https?:\/\/(?:www\.)?(?:threads\.(?:com|net)\/(?:@[^/]+\/post|share)|instagram\.com\/(?:p|reel|tv|share))\//i.test(url);
 
 export function useLinks(uid: string) {
   const [state, setState] = useState<{ uid: string; items: Link[]; error: string }>();
@@ -42,7 +43,8 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
   let url = '';
   try { url = normalizeUrl(input); } catch { /* Validate on submit. */ }
   const lookupUrl = url && item?.url !== url ? url : '';
-  const useAI = !!aiModel && !item && input === pastedInput;
+  const social = isSocialPost(url);
+  const useAI = (!!aiModel || social) && !item && input === pastedInput;
   useEffect(() => {
     if (!lookupUrl || !online) return;
     const cancel = new AbortController();
@@ -51,10 +53,10 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
       cancel.signal.addEventListener('abort', () => resolve(undefined), { once: true });
       timer = window.setTimeout(() => {
         setLooking(true);
-        const metadata = getSiteInfo(lookupUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(4500)]))
+        const metadata = social ? undefined : getSiteInfo(lookupUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(4500)]))
           .catch(() => undefined);
         const suggestion = useAI ? import('../lib/linkSuggestion').then(module => {
-          if (!cancel.signal.aborted) return module.suggestLink(lookupUrl);
+          if (!cancel.signal.aborted) return module.suggestLink(lookupUrl, social, cancel.signal);
         }).catch(() => undefined) : undefined;
         void Promise.all([metadata, suggestion])
           .then(([site, generated]) => {
@@ -72,7 +74,7 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
       lookup.current = null;
       setLooking(false);
     };
-  }, [lookupUrl, online, useAI]);
+  }, [lookupUrl, online, useAI, social]);
   const details = info?.url === url ? info.details : undefined;
   const resolvedTitle = touchedTitle.current ? title : details?.title ?? '';
   const resolvedNotes = touchedNotes.current ? notes : details?.notes ?? '';
@@ -85,7 +87,7 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
       const metadata = lookup.current?.url === normalized ? await lookup.current.promise : details;
       const name = touchedTitle.current ? title : (metadata?.title ?? '');
       await saveLink(uid, {
-        url: normalized, title: name.trim() || new URL(normalized).hostname,
+        url: normalized, title: name.trim() || (social ? '' : new URL(normalized).hostname),
         notes: (touchedNotes.current ? notes : metadata?.notes ?? '').trim(),
         categoryId: categoryOf(category, categories)?.id ?? null,
         favicon: item?.url === normalized ? item.favicon : metadata?.favicon ?? '',
@@ -104,7 +106,7 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
             setInput(event.target.value);
           }}
           onPaste={event => {
-            if (!aiModel || item) return;
+            if (item) return;
             const { value, selectionStart, selectionEnd } = event.currentTarget;
             const pasted = event.clipboardData.getData('text').trim();
             if (!pasted) return;
@@ -117,7 +119,7 @@ function LinkEditor({ item, items, categories, uid, close, saved, online, defaul
           }} disabled={busy}/></label>
         {aiModel && !item && <p className="hint">Pasted public URLs are sent to Gemini to draft a name and notes.</p>}
         {duplicate && <p className="notice" role="status">This URL is already saved. You can still add it again.</p>}
-        <label>Name<input value={resolvedTitle} placeholder={url ? new URL(url).hostname : 'Defaults to the domain name'}
+        <label>Name<input value={resolvedTitle} placeholder={social ? 'Optional' : url ? new URL(url).hostname : 'Defaults to the domain name'}
           onChange={event => { touchedTitle.current = true; setTitle(event.target.value); }} maxLength={160} disabled={busy}/></label>
         {looking && <p role="status" className="hint">{useAI ? 'Reading the page and drafting link details…' : 'Fetching site details…'}</p>}
         {useAI && details && !details.notes && !looking && <p role="status" className="hint">AI suggestions are unavailable for this link. You can fill in the fields manually.</p>}
@@ -244,7 +246,7 @@ export default function LinksWorkspace({ uid, items, loaded, loadError, filter, 
           <a className="link-target" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => opened(item)}
             onAuxClick={event => { if (event.button === 1) opened(item); }}>
             <SiteIcon key={item.favicon} favicon={item.favicon}/><span className="link-text">
-              <strong title={item.title}>{item.title}</strong><span title={[item.url, `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'} in PromptKeep`, item.lastOpenedAt ? timeLabel(item.lastOpenedAt) : ''].filter(Boolean).join('\n')}>{new URL(item.url).hostname}</span>
+              <strong title={item.title}>{item.title || 'Untitled link'}</strong><span title={[item.url, `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'} in PromptKeep`, item.lastOpenedAt ? timeLabel(item.lastOpenedAt) : ''].filter(Boolean).join('\n')}>{new URL(item.url).hostname}</span>
             </span><ExternalLink size={15}/>
           </a>
           {item.notes && <details className="link-notes"><summary title={item.notes}>{item.notes}</summary><p>{item.notes}</p></details>}
